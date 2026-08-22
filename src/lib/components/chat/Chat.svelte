@@ -63,6 +63,7 @@
 		getCodeBlockContents,
 		displayFileHandler
 	} from '$lib/utils';
+	import { getSendableFiles } from '$lib/utils/chatQueue';
 	import { AudioQueue } from '$lib/utils/audio';
 	import { createTemporaryChatId, isTemporaryChatId } from '$lib/utils/chatId';
 	import { applyResponseStreamEvent, getOutputText } from './Messages/structuredOutput';
@@ -2461,9 +2462,7 @@
 		const lastMessage = history.currentId ? history.messages[history.currentId] : null;
 		if (
 			(lastMessage && lastMessage.role === 'assistant' && !lastMessage.done) ||
-			queue.some((m) =>
-				(m.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))
-			)
+			queue.some((m) => (m.files ?? []).some((file) => file.status === 'uploading'))
 		) {
 			return;
 		}
@@ -2473,7 +2472,7 @@
 		const queuedMessageIds = new Set(queuedMessages.map((m) => m.id));
 		try {
 			const combinedPrompt = queuedMessages.map((m) => m.prompt).join('\n\n');
-			const combinedFiles = queuedMessages.flatMap((m) => m.files);
+			const combinedFiles = queuedMessages.flatMap((m) => getSendableFiles(m.files));
 
 			chatRequestQueues.update((q) => ({
 				...q,
@@ -2495,7 +2494,7 @@
 	const sendQueuedMessageNow = async (id) => {
 		const queue = $chatRequestQueues[$chatId] ?? [];
 		const item = queue.find((m) => m.id === id);
-		if (!item || (item.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))) {
+		if (!item || (item.files ?? []).some((file) => file.status === 'uploading')) {
 			return;
 		}
 
@@ -2505,7 +2504,7 @@
 		}));
 		await stopResponse(false);
 		await tick();
-		await submitPrompt(item.prompt, item.files);
+		await submitPrompt(item.prompt, getSendableFiles(item.files));
 	};
 
 	const editQueuedMessage = (id) => {
@@ -2517,8 +2516,9 @@
 			...q,
 			[$chatId]: queue.filter((m) => m.id !== id)
 		}));
-		files = item.files;
+		files = getSendableFiles(item.files);
 		messageInput?.setText(item.prompt);
+		void processNextInQueue($chatId);
 	};
 
 	const deleteQueuedMessage = (id) => {
@@ -2527,6 +2527,7 @@
 			...q,
 			[$chatId]: queue.filter((m) => m.id !== id)
 		}));
+		void processNextInQueue($chatId);
 	};
 
 	const chatCompletedHandler = async (_chatId, modelId, responseMessageId, messages) => {
@@ -3134,9 +3135,9 @@
 
 		if (
 			($chatRequestQueues[$chatId] ?? []).some((m) =>
-				(m.files ?? []).some((file) => ['uploading', 'error'].includes(file.status))
+				(m.files ?? []).some((file) => file.status === 'uploading')
 			) ||
-			(files.length > 0 && files.some((file) => ['uploading', 'error'].includes(file.status)))
+			(files.length > 0 && files.some((file) => file.status === 'uploading'))
 		) {
 			chatRequestQueues.update((q) => ({
 				...q,
