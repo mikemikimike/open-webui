@@ -119,8 +119,15 @@ class MCPClient:
 
         if result.isError:
             raise Exception(result_content)
-        else:
+
+        structured_content = result_dict.get('structuredContent')
+        if structured_content is None:
             return result_content
+
+        return {
+            'content': result_content,
+            'structuredContent': structured_content,
+        }
 
     async def list_resources(self, cursor: Optional[str] = None) -> Optional[dict]:
         if not self.session:
